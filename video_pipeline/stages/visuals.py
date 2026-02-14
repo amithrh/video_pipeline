@@ -7,15 +7,17 @@ Now uses:
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from video_pipeline.channels import get_channel_profile
 from video_pipeline.log import get_logger
 from video_pipeline.media import get_video_duration
 from video_pipeline.models import (
-    PipelineRun, StageStatus, VisualAsset, VisualResult,
+    CostEntry, PipelineRun, StageStatus, VisualAsset, VisualResult,
 )
 from video_pipeline.providers.base import VideoProvider, ImageProvider
+from video_pipeline.settings import get_settings
 from video_pipeline.stages.visual_bible import build_consistency_prompt
 from video_pipeline.stages.cinematography import build_shot_prompt
 
@@ -59,12 +61,69 @@ def _build_visual_prompt(run: PipelineRun, scene) -> str:
     return "\n".join(parts)
 
 
+async def _generate_scene_visual(
+    scene, run: PipelineRun, video_provider: VideoProvider,
+    image_provider: ImageProvider, visuals_dir: Path,
+) -> tuple[VisualAsset, CostEntry]:
+    """Generate visual for a single scene. Returns (asset, cost)."""
+    visual_prompt = _build_visual_prompt(run, scene)
+
+    # Get actual audio duration if available (audio drives scene timing)
+    audio_duration = scene.duration_seconds
+    if run.audio:
+        audio_seg = next(
+            (a for a in run.audio.segments if a.scene_number == scene.scene_number), None
+        )
+        if audio_seg and audio_seg.duration_seconds > 0:
+            audio_duration = audio_seg.duration_seconds
+
+    # Use video for scenes > 3 seconds, images for shorter/static scenes
+    if audio_duration > 3:
+        output_path = str(visuals_dir / f"scene_{scene.scene_number:02d}.mp4")
+        cost = await video_provider.generate(
+            prompt=visual_prompt,
+            duration_seconds=audio_duration,
+            output_path=output_path,
+        )
+
+        # Read actual clip duration (Veo caps at 5-8s)
+        actual_clip_duration = get_video_duration(output_path)
+        if actual_clip_duration <= 0:
+            actual_clip_duration = min(audio_duration, 8.0)  # Veo max
+
+        asset = VisualAsset(
+            scene_number=scene.scene_number,
+            asset_type="video",
+            file_path=output_path,
+            duration_seconds=actual_clip_duration,
+            provider=video_provider.name,
+            prompt_used=visual_prompt,
+        )
+    else:
+        output_path = str(visuals_dir / f"scene_{scene.scene_number:02d}.png")
+        cost = await image_provider.generate(
+            prompt=visual_prompt,
+            output_path=output_path,
+            aspect_ratio="9:16",
+        )
+        asset = VisualAsset(
+            scene_number=scene.scene_number,
+            asset_type="image",
+            file_path=output_path,
+            duration_seconds=audio_duration,
+            provider=image_provider.name,
+            prompt_used=visual_prompt,
+        )
+
+    return asset, cost
+
+
 async def generate_visuals(
     run: PipelineRun,
     video_provider: VideoProvider,
     image_provider: ImageProvider,
 ) -> VisualResult:
-    """Generate visual assets for each scene."""
+    """Generate visual assets for each scene (concurrent)."""
     stage = run.get_stage("visuals")
     stage.status = StageStatus.RUNNING
     stage.attempts += 1
@@ -72,61 +131,22 @@ async def generate_visuals(
     if not run.script:
         raise ValueError("No script available for visual generation")
 
-    assets: list[VisualAsset] = []
-    visuals_dir = Path(f"output/drafts/{run.run_id}/visuals")
+    visuals_dir = get_settings().drafts_dir / run.run_id / "visuals"
     visuals_dir.mkdir(parents=True, exist_ok=True)
 
-    for scene in run.script.scenes:
-        visual_prompt = _build_visual_prompt(run, scene)
+    # Generate all scenes concurrently
+    tasks = [
+        _generate_scene_visual(scene, run, video_provider, image_provider, visuals_dir)
+        for scene in run.script.scenes
+    ]
+    results = await asyncio.gather(*tasks)
 
-        # Get actual audio duration if available (audio drives scene timing)
-        audio_duration = scene.duration_seconds
-        if run.audio:
-            audio_seg = next(
-                (a for a in run.audio.segments if a.scene_number == scene.scene_number), None
-            )
-            if audio_seg and audio_seg.duration_seconds > 0:
-                audio_duration = audio_seg.duration_seconds
-
-        # Use video for scenes > 3 seconds, images for shorter/static scenes
-        if audio_duration > 3:
-            output_path = str(visuals_dir / f"scene_{scene.scene_number:02d}.mp4")
-            cost = await video_provider.generate(
-                prompt=visual_prompt,
-                duration_seconds=audio_duration,
-                output_path=output_path,
-            )
-            run.add_cost(cost)
-
-            # Read actual clip duration (Veo caps at 5-8s)
-            actual_clip_duration = get_video_duration(output_path)
-            if actual_clip_duration <= 0:
-                actual_clip_duration = min(audio_duration, 8.0)  # Veo max
-
-            assets.append(VisualAsset(
-                scene_number=scene.scene_number,
-                asset_type="video",
-                file_path=output_path,
-                duration_seconds=actual_clip_duration,
-                provider=video_provider.name,
-                prompt_used=visual_prompt,
-            ))
-        else:
-            output_path = str(visuals_dir / f"scene_{scene.scene_number:02d}.png")
-            cost = await image_provider.generate(
-                prompt=visual_prompt,
-                output_path=output_path,
-                aspect_ratio="9:16",
-            )
-            run.add_cost(cost)
-            assets.append(VisualAsset(
-                scene_number=scene.scene_number,
-                asset_type="image",
-                file_path=output_path,
-                duration_seconds=audio_duration,
-                provider=image_provider.name,
-                prompt_used=visual_prompt,
-            ))
+    # Collect assets in scene order and track costs
+    assets: list[VisualAsset] = []
+    for asset, cost in results:
+        assets.append(asset)
+        run.add_cost(cost)
+    assets.sort(key=lambda a: a.scene_number)
 
     result = VisualResult(assets=assets)
     run.visuals = result

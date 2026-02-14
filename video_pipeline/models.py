@@ -27,6 +27,13 @@ class StageStatus(str, Enum):
     SKIPPED = "skipped"
 
 
+class PipelineStatus(str, Enum):
+    CREATED = "created"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 class Platform(str, Enum):
     INSTAGRAM_REELS = "instagram_reels"
     YOUTUBE_SHORTS = "youtube_shorts"
@@ -339,7 +346,7 @@ class PipelineRun(BaseModel):
 
     # Meta
     dry_run: bool = False
-    status: str = "created"  # created, running, completed, failed
+    status: PipelineStatus = PipelineStatus.CREATED
 
     def add_cost(self, entry: CostEntry) -> None:
         self.costs.append(entry)

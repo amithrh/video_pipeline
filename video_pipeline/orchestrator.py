@@ -19,7 +19,7 @@ from datetime import datetime
 from video_pipeline.channels import get_channel_profile
 from video_pipeline.cost import format_cost_summary
 from video_pipeline.log import get_logger, setup_logging
-from video_pipeline.models import Channel, EpisodeState, PipelineRun, StageStatus
+from video_pipeline.models import Channel, EpisodeState, PipelineRun, PipelineStatus, StageStatus
 from video_pipeline.prompts.templates import get_review_rubric
 from video_pipeline.providers.base import LLMProvider, TTSProvider, VideoProvider, ImageProvider
 from video_pipeline.providers.registry import get_llm, get_tts, get_video, get_image
@@ -47,10 +47,12 @@ class PipelineOrchestrator:
         dry_run: bool = False,
         script_only: bool = False,
         series_id: str | None = None,
+        verbose: bool = False,
     ):
         self.settings = get_settings()
         self.dry_run = dry_run
         self.script_only = script_only
+        self.verbose = verbose
 
         self.run = PipelineRun(
             channel=channel,
@@ -75,8 +77,8 @@ class PipelineOrchestrator:
 
     async def execute(self) -> PipelineRun:
         """Run the full pipeline."""
-        setup_logging(self.settings.logs_dir)
-        self.run.status = "running"
+        setup_logging(self.settings.logs_dir, verbose=self.verbose)
+        self.run.status = PipelineStatus.RUNNING
         profile = get_channel_profile(self.run.channel)
 
         log.info(f"Pipeline started: {self.run.run_id}")
@@ -100,7 +102,7 @@ class PipelineOrchestrator:
                 self._persist_series_episode()
 
             if self.script_only:
-                self.run.status = "completed"
+                self.run.status = PipelineStatus.COMPLETED
                 log.info("Script-only mode — stopping after script generation")
                 save_run(self.run)
                 return self.run
@@ -127,12 +129,12 @@ class PipelineOrchestrator:
             # Stage 7: Export
             await self._run_with_retry("export", self._stage_export)
 
-            self.run.status = "completed"
+            self.run.status = PipelineStatus.COMPLETED
             log.info(f"Pipeline completed: {self.run.run_id}")
             log.info(format_cost_summary(self.run))
 
         except Exception as e:
-            self.run.status = "failed"
+            self.run.status = PipelineStatus.FAILED
             log.error(f"Pipeline failed: {e}")
             raise
         finally:

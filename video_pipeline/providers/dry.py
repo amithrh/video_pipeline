@@ -25,7 +25,12 @@ class DryLLMProvider(LLMProvider):
                 "passed": True,
                 "feedback": "Good quality content. Hook is strong, pacing is appropriate.",
                 "suggestions": ["Consider adding more visual variety"],
-                "rubric_scores": {"hook": 8.5, "pacing": 7.5, "clarity": 8.0, "engagement": 8.0},
+                "rubric_scores": {
+                    "hook": 8.5, "pacing": 7.5, "clarity": 8.0, "engagement": 8.0,
+                    "cta": 7.5, "accuracy": 8.0, "visual_potential": 8.0, "realism": 7.5,
+                    "storytelling": 8.0, "cliffhanger": 8.0, "emotion": 7.5,
+                    "cinematography": 8.0, "character_consistency": 7.5,
+                },
             }
         elif "visual bible" in prompt_lower:
             data = {

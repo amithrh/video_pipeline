@@ -15,6 +15,7 @@ from pathlib import Path
 from video_pipeline.channels import get_channel_profile
 from video_pipeline.log import get_logger
 from video_pipeline.models import AssemblyResult, Channel, PipelineRun, StageStatus
+from video_pipeline.settings import get_settings
 
 log = get_logger(__name__)
 
@@ -181,7 +182,7 @@ async def assemble(run: PipelineRun, dry_run: bool = False) -> AssemblyResult:
     stage.status = StageStatus.RUNNING
     stage.attempts += 1
 
-    output_path = f"output/drafts/{run.run_id}/assembled.mp4"
+    output_path = str(get_settings().drafts_dir / run.run_id / "assembled.mp4")
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
     if dry_run:

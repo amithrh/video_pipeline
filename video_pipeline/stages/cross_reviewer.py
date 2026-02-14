@@ -24,6 +24,7 @@ async def cross_review(
     rubric: str,
     threshold: float = 7.0,
     files: list[str] | None = None,
+    criterion_floors: dict[str, float] | None = None,
 ) -> ReviewResult:
     """Have a reviewer LLM score content against a rubric.
 
@@ -31,6 +32,9 @@ async def cross_review(
         files: Optional list of media file paths for multimodal review
                (audio .mp3, video .mp4, images .png).
                Gemini will listen/watch these alongside the text rubric.
+        criterion_floors: Optional per-criterion minimum scores. If any
+               criterion falls below its floor, the review fails even if
+               the overall score passes the threshold.
 
     Returns ReviewResult with score and pass/fail based on threshold.
     """
@@ -73,20 +77,39 @@ Return JSON:
 
     run.add_cost(cost)
 
+    rubric_scores = data.get("rubric_scores", {})
     passed = data.get("score", 0) >= threshold
+
+    # Per-criterion hard gates — fail if any criterion below its floor
+    failed_criteria: list[str] = []
+    if passed and criterion_floors and rubric_scores:
+        for criterion, floor in criterion_floors.items():
+            actual = rubric_scores.get(criterion, 0)
+            if actual < floor:
+                failed_criteria.append(f"{criterion}={actual:.0f}<{floor:.0f}")
+        if failed_criteria:
+            passed = False
+
+    feedback = data.get("feedback", "")
+    if failed_criteria:
+        feedback += f" HARD GATE FAIL: {', '.join(failed_criteria)}"
+
     result = ReviewResult(
         reviewer=reviewer.name,
         stage=stage_name,
         score=data.get("score", 0),
         passed=passed,
-        feedback=data.get("feedback", ""),
+        feedback=feedback,
         suggestions=data.get("suggestions", []),
-        rubric_scores=data.get("rubric_scores", {}),
+        rubric_scores=rubric_scores,
     )
 
+    gate_info = ""
+    if failed_criteria:
+        gate_info = f" [GATED: {', '.join(failed_criteria)}]"
     log.info(
         f"[{stage_name}] Review: {result.score:.1f}/10 "
         f"({'PASS' if result.passed else 'FAIL'}) by {reviewer.name}"
-        f"{' (multimodal)' if files else ''}"
+        f"{' (multimodal)' if files else ''}{gate_info}"
     )
     return result

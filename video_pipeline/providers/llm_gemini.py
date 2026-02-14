@@ -198,6 +198,22 @@ class GeminiProvider(LLMProvider):
         try:
             data = _extract_json(text)
         except (json.JSONDecodeError, ValueError) as e:
-            log.warning(f"Gemini multimodal: JSON parse failed ({e}), falling back to text-only retry")
-            data = {"score": 5.0, "feedback": f"Review parse error: {e}. Raw: {text[:200]}", "suggestions": []}
+            log.warning(f"Gemini multimodal: JSON parse failed, retrying text-only. Error: {e}")
+            retry_prompt = (
+                f"Your previous response was not valid JSON. "
+                f"Fix this and return ONLY valid JSON, no other text:\n\n{text}"
+            )
+            text2, cost2 = await self.generate(retry_prompt, system=system, max_tokens=max_tokens)
+            cost = CostEntry(
+                provider="gemini",
+                operation="multimodal_json_retry",
+                input_units=cost.input_units + cost2.input_units,
+                output_units=cost.output_units + cost2.output_units,
+                cost_usd=cost.cost_usd + cost2.cost_usd,
+            )
+            try:
+                data = _extract_json(text2)
+            except (json.JSONDecodeError, ValueError) as e2:
+                log.warning(f"Gemini multimodal: retry also failed ({e2}), using fallback")
+                data = {"score": 5.0, "feedback": f"Review parse error: {e2}. Raw: {text2[:200]}", "suggestions": []}
         return data, cost

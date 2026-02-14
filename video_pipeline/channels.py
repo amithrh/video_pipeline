@@ -37,6 +37,14 @@ class ChannelProfile(BaseModel):
     audio_threshold: float = 7.0
     visual_threshold: float = 7.0
 
+    # Per-criterion hard gates for script review (criterion -> minimum score)
+    # If any criterion falls below its floor, the script fails regardless of overall score
+    script_criterion_floors: dict[str, float] = {}
+
+    # Structural constraints
+    min_scenes: int = 3
+    max_scenes: int = 5
+
     # Platform
     hashtag_prefix: list[str] = []
 
@@ -53,6 +61,7 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         voice=VoiceProfile(voice_id="VR6AewLTigWG4xSOukaG", style="dramatic", speed=1.1),
         visual_style="cinematic, dark moody lighting, dramatic reveals",
         script_threshold=7.5,
+        script_criterion_floors={"hook": 8.0, "pacing": 7.0, "cta": 7.0, "engagement": 7.0},
         hashtag_prefix=["#facts", "#didyouknow", "#unknown", "#viral"],
     ),
     Channel.AI_NEWS: ChannelProfile(
@@ -66,6 +75,7 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         voice=VoiceProfile(voice_id="21m00Tcm4TlvDq8ikWAM", style="conversational", speed=1.0),
         visual_style="clean tech aesthetic, screen recordings, UI demos",
         script_threshold=7.0,
+        script_criterion_floors={"hook": 7.0, "clarity": 7.0, "cta": 6.0, "engagement": 7.0},
         hashtag_prefix=["#ai", "#tech", "#ainews", "#artificialintelligence"],
     ),
     Channel.SERIES: ChannelProfile(
@@ -79,6 +89,9 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         voice=VoiceProfile(voice_id="nPczCjzI2devNBz1zQrb", style="cinematic narrator", speed=0.95),
         visual_style="filmic, high contrast, noir lighting, close-ups",
         script_threshold=8.0,
+        script_criterion_floors={"hook": 8.0, "storytelling": 7.0, "cliffhanger": 8.0, "emotion": 7.0},
+        min_scenes=3,
+        max_scenes=6,
         hashtag_prefix=["#series", "#thriller", "#drama", "#shortfilm"],
     ),
 }

@@ -145,9 +145,9 @@ Return JSON:
             time_of_day=lighting_data.get("time_of_day", ""),
             practical_sources=lighting_data.get("practical_sources", ""),
         ),
-        characters=[CharacterProfile(**c) for c in data.get("characters", [])],
-        objects=[ObjectProfile(**o) for o in data.get("objects", [])],
-        environments=[EnvironmentProfile(**e) for e in data.get("environments", [])],
+        characters=[CharacterProfile.model_validate(c) for c in data.get("characters", [])],
+        objects=[ObjectProfile.model_validate(o) for o in data.get("objects", [])],
+        environments=[EnvironmentProfile.model_validate(e) for e in data.get("environments", [])],
         texture_keywords=data.get("texture_keywords", []),
         negative_prompt=data.get("negative_prompt", ""),
     )

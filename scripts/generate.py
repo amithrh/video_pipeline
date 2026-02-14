@@ -51,6 +51,7 @@ def main(channel: str, theme: str, dry_run: bool, script_only: bool, series_id: 
         dry_run=dry_run,
         script_only=script_only,
         series_id=series_id,
+        verbose=verbose,
     )
 
     run = asyncio.run(orchestrator.execute())
@@ -81,10 +82,12 @@ def main(channel: str, theme: str, dry_run: bool, script_only: bool, series_id: 
         ))
 
     console.print(f"\n{format_cost_summary(run)}")
-    console.print(f"\nState saved: state/{run.run_id}.json")
+    from video_pipeline.settings import get_settings
+    _settings = get_settings()
+    console.print(f"\nState saved: {_settings.state_dir / run.run_id}.json")
 
     if run.exports:
-        console.print(f"Exports ready in: output/drafts/{run.run_id}/exports/")
+        console.print(f"Exports ready in: {_settings.drafts_dir / run.run_id / 'exports'}")
 
 
 if __name__ == "__main__":

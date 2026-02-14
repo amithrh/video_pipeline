@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 
-from video_pipeline.channels import get_channel_profile
+from video_pipeline.channels import ChannelProfile, get_channel_profile
 from video_pipeline.log import get_logger
-from video_pipeline.models import Channel, PipelineRun, Script, ScriptScene, StageStatus
+from video_pipeline.models import Channel, PipelineRun, ReviewResult, Script, ScriptScene, StageStatus
 from video_pipeline.prompts.templates import get_system_prompt, get_review_rubric
 from video_pipeline.providers.base import LLMProvider
 from video_pipeline.stages.cross_reviewer import cross_review
@@ -85,6 +85,39 @@ def _build_series_context(run: PipelineRun) -> str:
         return "\n".join(parts)
     except FileNotFoundError:
         return ""
+
+
+def _validate_script_structure(script: Script, profile: ChannelProfile) -> list[str]:
+    """Validate structural constraints before sending to reviewer.
+
+    Returns list of error strings. Empty list = valid.
+    """
+    errors = []
+    n = len(script.scenes)
+    if n < profile.min_scenes:
+        errors.append(f"Too few scenes: {n} (minimum {profile.min_scenes})")
+    if n > profile.max_scenes:
+        errors.append(f"Too many scenes: {n} (maximum {profile.max_scenes})")
+
+    min_dur, max_dur = profile.target_duration_seconds
+    if script.total_duration_seconds < min_dur * 0.5:
+        errors.append(f"Duration {script.total_duration_seconds:.0f}s far below minimum {min_dur}s")
+    if script.total_duration_seconds > max_dur * 1.5:
+        errors.append(f"Duration {script.total_duration_seconds:.0f}s far above maximum {max_dur}s")
+
+    if not script.hook or not script.hook.strip():
+        errors.append("Missing hook — first-frame attention grab is required")
+
+    if not script.cta or not script.cta.strip():
+        errors.append("Missing CTA — call-to-action is required for engagement")
+
+    for scene in script.scenes:
+        if not scene.narration or not scene.narration.strip():
+            errors.append(f"Scene {scene.scene_number}: empty narration")
+        if not scene.visual_description or not scene.visual_description.strip():
+            errors.append(f"Scene {scene.scene_number}: empty visual description")
+
+    return errors
 
 
 async def generate_script(
@@ -198,7 +231,23 @@ Return JSON:
     )
     script.compute_duration()
 
-    # Cross-review
+    # Structural pre-validation — reject without wasting a review call
+    structural_errors = _validate_script_structure(script, profile)
+    if structural_errors:
+        error_msg = "; ".join(structural_errors)
+        log.warning(f"[script] Structural validation failed: {error_msg}")
+        stage.status = StageStatus.FAILED
+        stage.review = ReviewResult(
+            reviewer="structural_validator",
+            stage="script",
+            score=0.0,
+            passed=False,
+            feedback=f"Script failed structural validation: {error_msg}",
+            suggestions=structural_errors,
+        )
+        return script
+
+    # Cross-review with per-criterion hard gates
     review = await cross_review(
         run=run,
         reviewer=reviewer,
@@ -206,6 +255,7 @@ Return JSON:
         content=json.dumps(data, indent=2),
         rubric=get_review_rubric("script", run.channel),
         threshold=profile.script_threshold,
+        criterion_floors=profile.script_criterion_floors or None,
     )
     stage.review = review
 

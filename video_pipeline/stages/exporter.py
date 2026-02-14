@@ -10,6 +10,7 @@ from video_pipeline.channels import get_channel_profile
 from video_pipeline.log import get_logger
 from video_pipeline.models import ExportResult, Platform, PipelineRun, StageStatus
 from video_pipeline.providers.base import LLMProvider
+from video_pipeline.settings import get_settings
 
 log = get_logger(__name__)
 
@@ -68,7 +69,7 @@ Return JSON:
         log.warning(f"[export] Caption truncated to {max_chars} chars for {platform.value}")
 
     # Copy assembled video to platform-specific path
-    export_dir = Path(f"output/drafts/{run.run_id}/exports/{platform.value}")
+    export_dir = get_settings().drafts_dir / run.run_id / "exports" / platform.value
     export_dir.mkdir(parents=True, exist_ok=True)
     video_path = export_dir / "video.mp4"
 
@@ -118,17 +119,20 @@ Return JSON:
 
 
 async def run_export(run: PipelineRun, llm: LLMProvider, dry_run: bool = False) -> list[ExportResult]:
-    """Export for all platforms."""
+    """Export for all platforms (concurrent)."""
     stage = run.get_stage("export")
     stage.status = StageStatus.RUNNING
     stage.attempts += 1
 
-    exports = []
-    for platform in Platform:
-        result = await export_for_platform(run, platform, llm, dry_run=dry_run)
-        exports.append(result)
+    import asyncio
+    exports = await asyncio.gather(*(
+        export_for_platform(run, platform, llm, dry_run=dry_run)
+        for platform in Platform
+    ))
+    exports = list(exports)
 
     run.exports = exports
     stage.status = StageStatus.PASSED
-    log.info(f"[export] {len(exports)} platform exports ready in output/drafts/{run.run_id}/exports/")
+    export_dir = get_settings().drafts_dir / run.run_id / "exports"
+    log.info(f"[export] {len(exports)} platform exports ready in {export_dir}")
     return exports

@@ -214,7 +214,7 @@ Return JSON:
     )
     run.add_cost(cost)
 
-    shots = [ShotDirection(**s) for s in data.get("shots", [])]
+    shots = [ShotDirection.model_validate(s) for s in data.get("shots", [])]
 
     plan = CinematographyPlan(
         shots=shots,
