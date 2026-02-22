@@ -177,3 +177,57 @@ async def test_missing_criterion_in_response_triggers_gate(mock_run, mock_review
     assert result.passed is False
     assert "pacing=" in result.feedback
     assert "cta=" in result.feedback
+
+
+@pytest.mark.asyncio
+async def test_empty_rubric_scores_still_triggers_gate(mock_run, mock_reviewer):
+    """If rubric_scores is empty, all required criteria should fail to 0."""
+    mock_reviewer.generate_json = AsyncMock(return_value=(
+        {
+            "score": 8.0,
+            "feedback": "Overall sounds good.",
+            "suggestions": [],
+            "rubric_scores": {},
+        },
+        _cost(),
+    ))
+
+    result = await cross_review(
+        run=mock_run,
+        reviewer=mock_reviewer,
+        stage_name="script",
+        content="test content",
+        rubric="test rubric",
+        threshold=7.5,
+        criterion_floors={"hook": 8.0, "pacing": 7.0, "cta": 7.0},
+    )
+    assert result.passed is False
+    assert "hook=0<8" in result.feedback
+    assert "pacing=0<7" in result.feedback
+    assert "cta=0<7" in result.feedback
+
+
+@pytest.mark.asyncio
+async def test_non_dict_rubric_scores_triggers_gate(mock_run, mock_reviewer):
+    """If rubric_scores has wrong type, parser should normalize to empty dict."""
+    mock_reviewer.generate_json = AsyncMock(return_value=(
+        {
+            "score": 8.0,
+            "feedback": "Overall sounds good.",
+            "suggestions": [],
+            "rubric_scores": ["hook", "pacing"],  # invalid shape
+        },
+        _cost(),
+    ))
+
+    result = await cross_review(
+        run=mock_run,
+        reviewer=mock_reviewer,
+        stage_name="script",
+        content="test content",
+        rubric="test rubric",
+        threshold=7.5,
+        criterion_floors={"hook": 8.0},
+    )
+    assert result.passed is False
+    assert "hook=0<8" in result.feedback

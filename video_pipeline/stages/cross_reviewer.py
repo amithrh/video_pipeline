@@ -77,12 +77,13 @@ Return JSON:
 
     run.add_cost(cost)
 
-    rubric_scores = data.get("rubric_scores", {})
+    rubric_scores_raw = data.get("rubric_scores", {})
+    rubric_scores = rubric_scores_raw if isinstance(rubric_scores_raw, dict) else {}
     passed = data.get("score", 0) >= threshold
 
     # Per-criterion hard gates — fail if any criterion below its floor
     failed_criteria: list[str] = []
-    if passed and criterion_floors and rubric_scores:
+    if passed and criterion_floors:
         for criterion, floor in criterion_floors.items():
             actual = rubric_scores.get(criterion, 0)
             if actual < floor:

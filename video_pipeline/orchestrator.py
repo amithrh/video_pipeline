@@ -255,6 +255,7 @@ class PipelineOrchestrator:
                 rubric=get_review_rubric("audio", self.run.channel),
                 threshold=profile.audio_threshold,
                 files=audio_files,
+                criterion_floors=profile.audio_criterion_floors or None,
             )
             stage.review = review
             if not review.passed:
@@ -280,6 +281,7 @@ class PipelineOrchestrator:
                 rubric=get_review_rubric("visuals", self.run.channel),
                 threshold=profile.visual_threshold,
                 files=visual_files,
+                criterion_floors=profile.visual_criterion_floors or None,
             )
             stage.review = review
             if not review.passed:
@@ -306,6 +308,7 @@ class PipelineOrchestrator:
                 rubric=get_review_rubric("assembly", self.run.channel),
                 threshold=profile.visual_threshold,
                 files=[self.run.assembly.output_path],
+                criterion_floors=profile.assembly_criterion_floors or None,
             )
             stage.review = review
             if not review.passed:

@@ -40,6 +40,9 @@ class ChannelProfile(BaseModel):
     # Per-criterion hard gates for script review (criterion -> minimum score)
     # If any criterion falls below its floor, the script fails regardless of overall score
     script_criterion_floors: dict[str, float] = {}
+    audio_criterion_floors: dict[str, float] = {}
+    visual_criterion_floors: dict[str, float] = {}
+    assembly_criterion_floors: dict[str, float] = {}
 
     # Structural constraints
     min_scenes: int = 3
@@ -62,6 +65,9 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         visual_style="cinematic, dark moody lighting, dramatic reveals",
         script_threshold=7.5,
         script_criterion_floors={"hook": 8.0, "pacing": 7.0, "cta": 7.0, "engagement": 7.0},
+        audio_criterion_floors={"clarity": 7.0, "timing": 7.0, "energy": 7.0},
+        visual_criterion_floors={"quality": 7.0, "relevance": 7.0, "style_consistency": 7.0, "composition": 7.0},
+        assembly_criterion_floors={"sync": 7.0, "hook": 8.0, "overall_quality": 7.0},
         hashtag_prefix=["#facts", "#didyouknow", "#unknown", "#viral"],
     ),
     Channel.AI_NEWS: ChannelProfile(
@@ -76,6 +82,9 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         visual_style="clean tech aesthetic, screen recordings, UI demos",
         script_threshold=7.0,
         script_criterion_floors={"hook": 7.0, "clarity": 7.0, "cta": 6.0, "engagement": 7.0},
+        audio_criterion_floors={"clarity": 7.0, "timing": 7.0},
+        visual_criterion_floors={"quality": 7.0, "relevance": 7.0, "composition": 7.0},
+        assembly_criterion_floors={"sync": 7.0, "hook": 7.0, "overall_quality": 7.0},
         hashtag_prefix=["#ai", "#tech", "#ainews", "#artificialintelligence"],
     ),
     Channel.SERIES: ChannelProfile(
@@ -90,6 +99,9 @@ CHANNEL_PROFILES: dict[Channel, ChannelProfile] = {
         visual_style="filmic, high contrast, noir lighting, close-ups",
         script_threshold=8.0,
         script_criterion_floors={"hook": 8.0, "storytelling": 7.0, "cliffhanger": 8.0, "emotion": 7.0},
+        audio_criterion_floors={"clarity": 7.0, "tone_match": 7.0, "emotional_range": 7.0},
+        visual_criterion_floors={"quality": 7.0, "style_consistency": 7.0, "character_consistency": 7.0, "cinematography": 7.0},
+        assembly_criterion_floors={"sync": 7.0, "hook": 8.0, "ending": 8.0, "overall_quality": 7.5},
         min_scenes=3,
         max_scenes=6,
         hashtag_prefix=["#series", "#thriller", "#drama", "#shortfilm"],

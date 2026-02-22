@@ -4,18 +4,32 @@ from __future__ import annotations
 
 from video_pipeline.models import CostEntry, PipelineRun
 
-# Approximate costs per unit (updated as needed)
+# Approximate costs per unit (USD), refreshed for current public pricing.
+# NOTE:
+# - These are estimation defaults for planning/monitoring, not billing truth.
+# - Values should be revisited when model/provider selections change.
 COST_TABLE = {
     # LLM — cost per 1K tokens
     "claude_input": 0.003,
     "claude_output": 0.015,
-    "gemini_input": 0.00035,
-    "gemini_output": 0.00105,
+    # Gemini 2.5 Flash (<=200k token tier): $0.30/M input, $2.50/M output
+    "gemini_input": 0.00030,
+    "gemini_output": 0.00250,
     # TTS — cost per character
-    "elevenlabs_char": 0.00003,
-    "hume_char": 0.000025,
+    # ElevenLabs Multilingual v2 additional characters vary by plan; mid-tier estimate.
+    "elevenlabs_char": 0.00022,
+    # Hume TTS (Growth pricing reference)
+    "hume_char": 0.00005,
     # Video — cost per second
-    "veo_second": 0.05,
+    # Veo 2 pricing
+    "veo_second": 0.35,
+    # Optional reference rates for planning future routing
+    "veo3_fast_second": 0.15,
+    "veo3_second": 0.40,
+    "runway_gen4_turbo_second": 0.05,
+    "runway_gen45_second": 0.12,
+    "luma_ray_flash2_second": 0.048,
+    "luma_ray2_second": 0.142,
     # Image — cost per image
     "imagen_image": 0.02,
 }

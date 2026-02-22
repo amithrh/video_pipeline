@@ -30,6 +30,9 @@ class DryLLMProvider(LLMProvider):
                     "cta": 7.5, "accuracy": 8.0, "visual_potential": 8.0, "realism": 7.5,
                     "storytelling": 8.0, "cliffhanger": 8.0, "emotion": 7.5,
                     "cinematography": 8.0, "character_consistency": 7.5,
+                    "timing": 7.5, "energy": 7.5, "tone_match": 8.0, "emotional_range": 7.5,
+                    "quality": 8.0, "relevance": 8.0, "style_consistency": 7.5, "composition": 8.0,
+                    "sync": 8.0, "overall_quality": 8.0, "ending": 8.0,
                 },
             }
         elif "visual bible" in prompt_lower:

@@ -8,6 +8,7 @@ Now uses:
 from __future__ import annotations
 
 import asyncio
+import math
 from pathlib import Path
 
 from video_pipeline.channels import get_channel_profile
@@ -22,6 +23,95 @@ from video_pipeline.stages.visual_bible import build_consistency_prompt
 from video_pipeline.stages.cinematography import build_shot_prompt
 
 log = get_logger(__name__)
+
+
+def _plan_video_segments(
+    target_duration: float,
+    min_clip_seconds: int = 5,
+    max_clip_seconds: int = 8,
+) -> list[int]:
+    """Plan clip durations within provider limits to cover target duration."""
+    if target_duration <= max_clip_seconds:
+        return [max(min_clip_seconds, min(max_clip_seconds, int(round(target_duration))))]
+
+    segment_count = max(1, math.ceil(target_duration / max_clip_seconds))
+
+    # Start with an even split, then clamp to supported range.
+    base = int(target_duration // segment_count)
+    remainder = int(round(target_duration - (base * segment_count)))
+    durations = [base] * segment_count
+    for i in range(remainder):
+        durations[i % segment_count] += 1
+    durations = [max(min_clip_seconds, min(max_clip_seconds, d)) for d in durations]
+
+    total = sum(durations)
+    # If clamping made us short, bump segments up until we cover target.
+    idx = 0
+    guard = segment_count * 32
+    while total < target_duration and idx < guard:
+        pos = idx % segment_count
+        if durations[pos] < max_clip_seconds:
+            durations[pos] += 1
+            total += 1
+        idx += 1
+
+    # Reduce avoidable overrun while staying above target and min clip length.
+    idx = 0
+    while total - 1 >= target_duration and idx < guard:
+        pos = idx % segment_count
+        if durations[pos] > min_clip_seconds:
+            durations[pos] -= 1
+            total -= 1
+        idx += 1
+
+    return durations
+
+
+def _combine_costs(costs: list[CostEntry], provider: str, operation: str) -> CostEntry:
+    total = CostEntry(provider=provider, operation=operation, input_units=0, output_units=0, cost_usd=0.0)
+    for cost in costs:
+        total.input_units += cost.input_units
+        total.output_units += cost.output_units
+        total.cost_usd += cost.cost_usd
+    total.cost_usd = round(total.cost_usd, 6)
+    return total
+
+
+async def _concat_video_parts(part_paths: list[str], output_path: str) -> None:
+    """Concatenate video-only parts into one mp4."""
+    if not part_paths:
+        raise RuntimeError("No video parts to concatenate")
+    if len(part_paths) == 1:
+        Path(output_path).write_bytes(Path(part_paths[0]).read_bytes())
+        return
+
+    input_args: list[str] = []
+    concat_inputs: list[str] = []
+    for i, part_path in enumerate(part_paths):
+        input_args.extend(["-i", part_path])
+        concat_inputs.append(f"[{i}:v]")
+
+    filter_complex = f"{''.join(concat_inputs)}concat=n={len(part_paths)}:v=1:a=0[outv]"
+    cmd = [
+        "ffmpeg", "-y",
+        *input_args,
+        "-filter_complex", filter_complex,
+        "-map", "[outv]",
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        output_path,
+    ]
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg concat failed: {stderr.decode()[-300:]}")
 
 
 def _build_visual_prompt(run: PipelineRun, scene) -> str:
@@ -80,16 +170,48 @@ async def _generate_scene_visual(
     # Use video for scenes > 3 seconds, images for shorter/static scenes
     if audio_duration > 3:
         output_path = str(visuals_dir / f"scene_{scene.scene_number:02d}.mp4")
-        cost = await video_provider.generate(
-            prompt=visual_prompt,
-            duration_seconds=audio_duration,
-            output_path=output_path,
-        )
+        # Veo clip limit is 8s max; split long scene into stitched parts to avoid freeze-frame filler.
+        if video_provider.name == "veo" and audio_duration > 8.0:
+            segment_durations = _plan_video_segments(audio_duration, min_clip_seconds=5, max_clip_seconds=8)
+            log.info(
+                f"[visuals] Scene {scene.scene_number}: splitting {audio_duration:.1f}s "
+                f"into {len(segment_durations)} Veo clips ({segment_durations})"
+            )
+            part_paths: list[str] = []
+            part_costs: list[CostEntry] = []
+            for i, seg_duration in enumerate(segment_durations, start=1):
+                part_path = str(visuals_dir / f"scene_{scene.scene_number:02d}_part{i:02d}.mp4")
+                continuity = (
+                    f"\nCONTINUATION PART {i}/{len(segment_durations)}: keep the same "
+                    "characters, wardrobe, setting, lighting, and camera language; "
+                    "advance motion naturally from previous part."
+                )
+                part_cost = await video_provider.generate(
+                    prompt=visual_prompt + continuity,
+                    duration_seconds=seg_duration,
+                    output_path=part_path,
+                )
+                part_paths.append(part_path)
+                part_costs.append(part_cost)
+
+            await _concat_video_parts(part_paths, output_path)
+            for part_path in part_paths:
+                Path(part_path).unlink(missing_ok=True)
+            cost = _combine_costs(part_costs, provider=video_provider.name, operation="video")
+        else:
+            cost = await video_provider.generate(
+                prompt=visual_prompt,
+                duration_seconds=audio_duration,
+                output_path=output_path,
+            )
 
         # Read actual clip duration (Veo caps at 5-8s)
         actual_clip_duration = get_video_duration(output_path)
         if actual_clip_duration <= 0:
-            actual_clip_duration = min(audio_duration, 8.0)  # Veo max
+            if video_provider.name == "veo" and audio_duration > 8.0:
+                actual_clip_duration = audio_duration
+            else:
+                actual_clip_duration = min(audio_duration, 8.0)  # Veo max
 
         asset = VisualAsset(
             scene_number=scene.scene_number,
